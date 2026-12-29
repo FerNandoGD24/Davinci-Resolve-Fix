@@ -1,126 +1,82 @@
-# DaVinci Resolve 21.0.3 — Fix en Arch Linux (RDNA2)
+# DaVinci Resolve Studio 21.1 - Guía de Instalación y Fixes en Arch Linux
 
-## Problemas
-- unico lugar disponible para hacer tareas es el gestor de medios
-- todo lo demas provoca que se cierre
+Esta guía agrupa las soluciones necesarias para configurar DaVinci Resolve Studio 21.1 en Arch Linux con hardware AMD, optimizado para flujos de trabajo profesionales.
 
----
- 
-## Sistema donde se resolvió
- 
-| Componente | Versión |
-|---|---|
-| OS | Artix Linux x86_64 |
-| Kernel | Linux 7.1.5-artix1-2 |
-| GPU | AMD Radeon RX 6600M (RDNA2 / gfx1032) |
-| DE/WM | KDE Plasma 6.7.3 |
-| DaVinci Resolve | Studio 21.0.3 |
-| OpenCL | opencl-amd (AUR) |
-| libc++ | 20.1.6-2 (downgrade) |
- 
----
- 
-## Fix 1 — Generar el locale en_US.UTF-8
-Resolve necesita este locale aunque tu sistema esté en otro idioma.
- 
+## 1. Instalación
+DaVinci Resolve no se encuentra directamente en los repositorios de Arch para descarga directa. Debes seguir este flujo para asegurar la integridad:
+
+1. **Descarga el instalador oficial:** Ve al sitio de [Blackmagic Design](https://www.blackmagicdesign.com/support/family/davinci-resolve-and-fusion) y descarga el instalador de DaVinci Resolve para Linux.
+2. **Clona el paquete AUR:**
+   ```bash
+   git clone https://aur.archlinux.org/davinci-resolve-studio.git
+   cd davinci-resolve-studio
+   ```
+3. **Prepara el paquete:**
+   - Mueve el archivo `.zip` descargado a la carpeta del repositorio clonado.
+   - Edita el archivo `PKGBUILD`:
+     - Actualiza la variable `pkgver` para que coincida con tu versión descargada.
+     - Actualiza el `sha256sums` (puedes obtener el hash ejecutando `sha256sum nombre_del_archivo.zip`).
+4. **Construye e instala:**
+   ```bash
+   makepkg -si
+   ```
+
+## 2. Parche FFmpeg (Vital para Codecs)
+El soporte de codecs de video y audio es deficiente en la versión base. Este plugin es **obligatorio** para procesar contenido (H.264, H.265, AV1) y evitar errores de importación/exportación.
+
 ```bash
-# Agregar en_US.UTF-8 al archivo de locales
-echo "en_US.UTF-8 UTF-8" | sudo tee -a /etc/locale.gen
- 
-# Regenerar locales
-sudo locale-gen
- 
-# Verificar que quedó generado
-locale -a | grep en_US
-# Debe mostrar: en_US.utf8
-```
- 
----
- 
-## Fix 2 — Forzar X11 (XCB) en lugar de Wayland
- 
-```bash
-# Prueba temporal desde terminal
-LANG=en_US.UTF-8 QT_QPA_PLATFORM=xcb /opt/resolve/bin/resolve
-```
- 
-Para hacerlo permanente, editar el lanzador de escritorio:
- 
-```bash
-sudo nano /usr/share/applications/com.blackmagicdesign.resolve.desktop
-```
- 
-Cambiar la línea `Exec=` por:
- 
-```
-Exec=env LANG=en_US.UTF-8 QT_QPA_PLATFORM=xcb /opt/resolve/bin/resolve
-```
- 
----
- 
-## Fix 3 — Reemplazar ROCm por opencl-amd (AUR)
- 
-Los paquetes `rocm-*` del repositorio oficial pueden causar crashes adicionales con GPUs RDNA2 en Resolve. Se recomienda usar `opencl-amd` del AUR que empaqueta los drivers directamente desde AMD.
- 
-```bash
-# Instalar opencl-amd (reemplaza rocm-opencl-runtime y otros)
-yay -S opencl-amd
-# Aceptar la eliminación de los paquetes rocm en conflicto
-```
- 
----
- 
-## Fix 4 — Downgrade de libc++ (opcional pero recomendado)
- 
-Arch actualiza `libc++` más rápido de lo que Blackmagic actualiza Resolve. Si después de una actualización del sistema Resolve deja de arrancar con un error de símbolo, hacer downgrade:
- 
-```bash
-# Descargar versión compatible desde el Arch Archive
-wget "https://archive.archlinux.org/packages/l/libc%2B%2B/libc%2B%2B-20.1.6-2-x86_64.pkg.tar.zst"
-wget "https://archive.archlinux.org/packages/l/libc%2B%2Babi/libc%2B%2Babi-20.1.6-2-x86_64.pkg.tar.zst"
- 
-# Instalar
-sudo pacman -U libc++-20.1.6-2-x86_64.pkg.tar.zst libc++abi-20.1.6-2-x86_64.pkg.tar.zst
-```
- 
-Pinear para que no se actualicen solos. Editar `/etc/pacman.conf`:
- 
-```
-IgnorePkg = libc++ libc++abi
-```
- 
----
- 
-## Fix 5 — Eliminar fuentes incompatibles
-```
-bash -c "sudo find /usr/share/fonts/noto/ -type f ! -name '*NotoSans-*' ! -name '*NotoSerif-*' -exec rm -f {} +"
-rm -rf ~/.cache/fontconfig
-sudo fc-cache -f -v
-```
- 
----
- 
-## Fix 6 - Arreglar audio
- ```
- yay -S davinci-resolve-audio-fix
-```
- 
----
- 
-## Fix 7 - Arreglar codificacion
-```
+# Instalar el plugin de codificación FFmpeg
 yay -S davinci-ffmpeg-encoder-plugin
 ```
- 
----
 
-## Fix8 - Arreglar medios
-```
-yay -S davinci-convert
-```
-```
-usar mi script de recodec:
-https://github.com/FerNandoGD24/recodec
-```
+## 3. Arreglos de GPU
+Para GPUs AMD (especialmente RDNA2/RX6600M), Resolve requiere una configuración específica de OpenCL utilizando `rusticl` (Mesa) para mayor estabilidad.
 
----
+1. **Instalar dependencias:**
+   ```bash
+   sudo pacman -S opencl-mesa clinfo
+   ```
+
+2. **Verificación:**
+   Asegúrate de que `clinfo -l` liste `rusticl`.
+
+3. **Ejecución (Variable de entorno):**
+   ```bash
+   RUSTICL_ENABLE="radeonsi" /opt/resolve/bin/resolve
+   ```
+
+*Nota: Puedes verificar que tu GPU sea detectada correctamente revisando `~/.local/share/DaVinciResolve/logs/resolve_graphics_log.txt`.*
+
+## 4. Arreglos para Niri / Wayland
+Si utilizas **Niri** u otros compositores Wayland que no son compatibles nativamente, debes forzar el entorno X11 (XCB).
+
+1. **Prueba temporal:**
+   ```bash
+   LANG=en_US.UTF-8 QT_QPA_PLATFORM=xcb /opt/resolve/bin/resolve
+   ```
+
+2. **Hacerlo permanente:**
+   Edita tu lanzador (`/usr/share/applications/com.blackmagicdesign.resolve.desktop`) y cambia la línea `Exec=` por:
+   ```text
+   Exec=env LANG=en_US.UTF-8 QT_QPA_PLATFORM=xcb /opt/resolve/bin/resolve
+   ```
+
+## 5. Solución de Descargas (IA y Paquetes)
+Los paquetes de IA (IntelliSearch, Voice Isolation) fallan debido a discrepancias en las rutas de certificados SSL.
+
+1. **Crear enlace de certificados:**
+   ```bash
+   sudo mkdir -p /etc/pki/tls/certs
+   sudo cp /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt
+   ```
+
+2. **Limpiar caché de descargas corruptas:**
+   ```bash
+   pkill -f resolve
+   sudo rm -rf /opt/resolve/Extras/*
+   sudo chown -R $USER:$USER /opt/resolve/Extras/
+   ```
+
+## Información adicional
+- **Audio:** Si tienes problemas con el sonido, debes usar audio en formato pcm`
+- **Recodificación:** Para archivos incompatibles puedes usar mi script [recodec](https://github.com/FerNandoGD24/recodec) o puedes recodificarlo a DNxHR_(variantes)
